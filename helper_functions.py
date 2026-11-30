@@ -1,10 +1,42 @@
 import datetime
+import time
+from contextlib import contextmanager
 from pathlib import Path
 import pandas as pd
 from urllib.parse import quote
 
+PROJECT_ROOT = Path(__file__).resolve().parent
+
 # One row per week of data: the Monday it belongs to and the URL of that week's Google Sheet
-SPREADSHEET_LINKS_PATH = Path(__file__).resolve().parent / "spreadsheet_links.csv"
+SPREADSHEET_LINKS_PATH = PROJECT_ROOT / "spreadsheet_links.csv"
+
+def weekly_data_path(monday_str: str, root: Path = PROJECT_ROOT) -> Path:
+    """The cleaned weekly dataset add_facebook_names.py writes (parquet; xlsx before w/c 2026-10-26)."""
+    return root / f"weekly_data/{monday_str}/added_facebook_names_{monday_str}.parquet"
+
+def read_weekly_data(monday_str: str, columns: list[str] | None = None) -> pd.DataFrame:
+    """Read a week's cleaned dataset, falling back to the xlsx that earlier weeks were saved as."""
+    path = weekly_data_path(monday_str)
+    if path.exists():
+        return pd.read_parquet(path, columns=columns)
+    return pd.read_excel(path.with_suffix(".xlsx"), usecols=columns)
+
+def format_seconds(seconds: float) -> str:
+    minutes, secs = divmod(seconds, 60)
+    return f"{int(minutes)}m {secs:04.1f}s" if minutes else f"{secs:.1f}s"
+
+@contextmanager
+def timed(label: str, timings: dict | None = None, indent: str = "  "):
+    """Print how long the block took (even if it raises). If timings is given, the
+    elapsed seconds are also stored under label so a summary can be printed later."""
+    start = time.perf_counter()
+    try:
+        yield
+    finally:
+        elapsed = time.perf_counter() - start
+        if timings is not None:
+            timings[label] = elapsed
+        print(f"{indent}⏱ {label}: {format_seconds(elapsed)}")
 
 def get_monday_str() -> str: 
     today = datetime.date.today()

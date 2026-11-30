@@ -28,7 +28,7 @@ from openpyxl.utils import get_column_letter
 
 from auth import get_service_account_creds
 from google_sheet_processor import GoogleSheetProcessor, extract_file_id
-from helper_functions import get_monday_str, get_spreadsheet_url
+from helper_functions import get_monday_str, get_spreadsheet_url, read_weekly_data
 
 load_dotenv(PROJECT_ROOT / ".env")
 
@@ -78,9 +78,9 @@ def last_monday_str() -> str:
 
 def load_llm_tags(week: str) -> pd.DataFrame:
     """The LLM's tags for every row of the week, keyed by id-3 (unique per mention × subcategory)."""
-    path = PROJECT_ROOT / f"weekly_data/{week}/added_facebook_names_{week}.xlsx"
     cols = ["id-3"] + [f for f, _ in TAG_FIELDS]
-    llm = pd.read_excel(path, usecols=cols, dtype=str).fillna("")
+    llm = read_weekly_data(week, columns=cols)
+    llm = llm.astype(object).where(llm.notna(), "").astype(str)
     return llm.drop_duplicates("id-3").set_index("id-3")
 
 

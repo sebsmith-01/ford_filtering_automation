@@ -18,12 +18,14 @@ def _execute(request, max_retries: int = 6):
         except HttpError as e:
             if e.resp.status in (429, 500, 502, 503, 504) and attempt < max_retries:
                 wait = 2 ** attempt  # 1 s, 2 s, 4 s, 8 s, 16 s, 32 s
+                print(f"    Sheets API {e.resp.status}, retrying in {wait}s (attempt {attempt + 1})")
                 time.sleep(wait)
             else:
                 raise
-        except _RETRYABLE_NETWORK_ERRORS:
+        except _RETRYABLE_NETWORK_ERRORS as e:
             if attempt < max_retries:
                 wait = 2 ** attempt
+                print(f"    Sheets API {type(e).__name__}, retrying in {wait}s (attempt {attempt + 1})")
                 time.sleep(wait)
             else:
                 raise
@@ -174,104 +176,48 @@ class GoogleSheetProcessor:
                 body={"values": chunk},
             ))
 
+    def write_columns(self, tab_name: str, columns: dict[str, list],
+                      value_input_option: str = "USER_ENTERED", chunk_size: int = 20) -> None:
+        """Write whole columns (header + values from row 2) by header name, leaving every
+        other column untouched. Headers not already in row 1 are appended after the last
+        one, and the grid is widened if needed."""
+        result = _execute(self._sheets.spreadsheets().values().get(
+            spreadsheetId=self.spreadsheet_id,
+            range=f"'{tab_name}'!1:1",
+        ))
+        header = (result.get("values") or [[]])[0]
+        missing = [c for c in columns if c not in header]
+        header = header + missing
+
+        meta = _execute(self._sheets.spreadsheets().get(
+            spreadsheetId=self.spreadsheet_id,
+            fields="sheets.properties(title,gridProperties.columnCount)",
+        ))
+        col_count = next(s["properties"]["gridProperties"]["columnCount"]
+                         for s in meta["sheets"] if s["properties"]["title"] == tab_name)
+        if len(header) > col_count:
+            self.batch_update([{"appendDimension": {
+                "sheetId": self.tab_ids[tab_name], "dimension": "COLUMNS",
+                "length": len(header) - col_count,
+            }}])
+
+        data = []
+        for name, values in columns.items():
+            letter = _col_index_to_a1(header.index(name))
+            data.append({
+                "range": f"'{tab_name}'!{letter}1:{letter}{len(values) + 1}",
+                "values": [[name]] + [[v] for v in values],
+            })
+        for i in range(0, len(data), chunk_size):
+            _execute(self._sheets.spreadsheets().values().batchUpdate(
+                spreadsheetId=self.spreadsheet_id,
+                body={"valueInputOption": value_input_option, "data": data[i:i + chunk_size]},
+            ))
+
     def overwrite_tab(self, tab_name: str, df: pd.DataFrame) -> None:
         """Clear a tab then write a DataFrame to it."""
         self.clear_tab(tab_name)
         self.write_dataframe(tab_name, df)
-
-    def fill_missing_translations(
-        self,
-        tab_name: str,
-        source_col: str = "post_text",
-        target_col: str = "translated_text",
-        chunk_size: int = 500,
-        poll_interval: float = 10.0,
-        poll_timeout: float = 300.0,
-    ) -> int:
-        """Fill empty target_col cells with translations of source_col, written as static values.
-
-        Writes GOOGLETRANSLATE formulas, polls until Sheets computes them, then overwrites
-        each cell with its plain-text result so the sheet contains no live formulas.
-        Returns the number of cells filled.
-        """
-        result = _execute(self._sheets.spreadsheets().values().get(
-            spreadsheetId=self.spreadsheet_id,
-            range=f"'{tab_name}'"
-        ))
-        rows = result.get("values", [])
-        if not rows:
-            return 0
-
-        headers = rows[0]
-        if source_col not in headers or target_col not in headers:
-            return 0
-
-        src_idx = headers.index(source_col)
-        tgt_idx = headers.index(target_col)
-        src_letter = _col_index_to_a1(src_idx)
-        tgt_letter = _col_index_to_a1(tgt_idx)
-
-        # Identify rows where target is empty but source has content (sheet row numbers, 1-based)
-        formula_rows: list[int] = []
-        for i, row in enumerate(rows[1:], start=2):
-            tgt_val = row[tgt_idx] if tgt_idx < len(row) else ""
-            src_val = row[src_idx] if src_idx < len(row) else ""
-            if not str(tgt_val).strip() and str(src_val).strip():
-                formula_rows.append(i)
-
-        if not formula_rows:
-            return 0
-
-        # Write GOOGLETRANSLATE formulas
-        formula_data = [
-            {
-                "range": f"'{tab_name}'!{tgt_letter}{r}",
-                "values": [[f'=GOOGLETRANSLATE({src_letter}{r},"auto","en")']],
-            }
-            for r in formula_rows
-        ]
-        for i in range(0, len(formula_data), chunk_size):
-            _execute(self._sheets.spreadsheets().values().batchUpdate(
-                spreadsheetId=self.spreadsheet_id,
-                body={"valueInputOption": "USER_ENTERED", "data": formula_data[i:i + chunk_size]},
-            ))
-
-        # Poll until all formulas have computed (non-empty, non-formula value in each cell)
-        formula_row_set = set(formula_rows)
-        deadline = time.time() + poll_timeout
-        col_value_map: dict[int, str] = {}
-        while time.time() < deadline:
-            time.sleep(poll_interval)
-            col_result = _execute(self._sheets.spreadsheets().values().get(
-                spreadsheetId=self.spreadsheet_id,
-                range=f"'{tab_name}'!{tgt_letter}:{tgt_letter}",
-                valueRenderOption="FORMATTED_VALUE",
-            ))
-            col_values = col_result.get("values", [])
-            col_value_map = {i + 1: (row[0] if row else "") for i, row in enumerate(col_values)}
-            pending = [
-                r for r in formula_rows
-                if not str(col_value_map.get(r, "")).strip()
-            ]
-            if not pending:
-                break
-
-        # Write computed values back as static text (RAW so they are not re-interpreted)
-        static_data = [
-            {
-                "range": f"'{tab_name}'!{tgt_letter}{r}",
-                "values": [[col_value_map.get(r, "")]],
-            }
-            for r in formula_rows
-            if str(col_value_map.get(r, "")).strip()
-        ]
-        for i in range(0, len(static_data), chunk_size):
-            _execute(self._sheets.spreadsheets().values().batchUpdate(
-                spreadsheetId=self.spreadsheet_id,
-                body={"valueInputOption": "RAW", "data": static_data[i:i + chunk_size]},
-            ))
-
-        return len(formula_rows)
 
     # ------------------------------------------------------------------
     # Data validation

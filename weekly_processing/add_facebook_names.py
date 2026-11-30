@@ -6,7 +6,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 import os
 import pandas as pd
-from helper_functions import get_monday_str
+from helper_functions import get_monday_str, weekly_data_path
 
 # TODO: Refactor using polars
 
@@ -57,12 +57,13 @@ def main():
     weekly_data.loc[weekly_data["ownership_status"].isna(), "ownership_status"] = weekly_data.loc[
         weekly_data["ownership_status"].isna(), "ownership_second"
     ]
-    weekly_data["model_comparison"] = weekly_data["model_comparison"].astype(object)
-    weekly_data.loc[weekly_data["model_comparison"].isna(), "model_comparison"] = "False"
-    weekly_data["is_malfunction"] = weekly_data["is_malfunction"].astype(object)
-    weekly_data.loc[~weekly_data["is_malfunction"].isin([True, False]), "is_malfunction"] = "False"
+    # Real booleans, blanks as False. Parquet needs one type per column, so no "False" strings
+    # (the old xlsx round trip turned those into booleans anyway)
+    bool_values = {True: True, False: False, "True": True, "False": False, "TRUE": True, "FALSE": False}
+    for col in ["model_comparison", "is_malfunction"]:
+        weekly_data[col] = weekly_data[col].map(bool_values).fillna(False).astype(bool)
 
-    weekly_data.to_excel(data_path / f"added_facebook_names_{monday_str}.xlsx", index=False)
+    weekly_data.to_parquet(weekly_data_path(monday_str, PROJECT_ROOT), index=False)
 
 
 if __name__ == "__main__":

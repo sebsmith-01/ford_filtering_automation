@@ -5,11 +5,11 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 import pandas as pd
-from helper_functions import get_monday_str
+from helper_functions import get_monday_str, weekly_data_path
 
 GROUPS_FILE = "ford_facebook_groups.xlsx"
 MONDAY_STR = get_monday_str()
-INPUT_FILE = f"weekly_data/{MONDAY_STR}/added_facebook_names_{MONDAY_STR}.xlsx"
+INPUT_FILE = weekly_data_path(MONDAY_STR)
 OUTPUT_FILE = INPUT_FILE  # overwrite in place
 
 
@@ -23,8 +23,8 @@ def build_slug_to_name(groups_file: str) -> dict[str, str]:
     return mapping
 
 
-def fix_thread_titles(input_file: str, output_file: str, slug_to_name: dict[str, str]) -> None:
-    df = pd.read_excel(input_file)
+def fix_thread_titles(input_file: Path, output_file: Path, slug_to_name: dict[str, str]) -> None:
+    df = pd.read_parquet(input_file)
 
     original = df["thread_title"].copy()
     df["thread_title"] = df["thread_title"].map(
@@ -34,7 +34,7 @@ def fix_thread_titles(input_file: str, output_file: str, slug_to_name: dict[str,
     changed = (df["thread_title"] != original).sum()
     print(f"Replaced {changed} thread_title values")
 
-    df.to_excel(output_file, index=False)
+    df.to_parquet(output_file, index=False)
     print(f"Saved to {output_file}")
 
 

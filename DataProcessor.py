@@ -28,7 +28,12 @@ VEHICLE_MODELS = {1: ("Ford Electric Explorer", "Explorer"),
                  25: ("Puma Gen-E", "Puma Gen-E"), 
                  26: ("Volvo EX30", "EX30"), 
                  27: ("Volkswagen ID.3", "ID.3"), 
-                 28: ("Hyundai Kona Electric", "Kona Electric")}
+                 28: ("Hyundai Kona Electric", "Kona Electric"),
+                 36: ("Ford Transit Custom", "Transit Custom"),
+                 37: ("Volkswagen Transporter", "Transporter"),
+                 38: ("Mercedes Vito", "Vito"),
+                 39: ("Peugeot Expert", "Expert"),
+                 40: ("Renault Trafic", "Trafic")}
 
 class DataProcessor: 
     def __init__(self, df: pd.DataFrame):

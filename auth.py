@@ -30,10 +30,9 @@ def get_creds() -> Credentials:
     if os.path.exists(TOKEN_PATH):
         creds = Credentials.from_authorized_user_file(TOKEN_PATH, SCOPES)
 
-    if creds and creds.valid:
-        return creds
-
-    if creds and creds.expired and creds.refresh_token:
+    # Refresh even when the cached access token still looks valid, so a revoked or expired refresh
+    # token is caught here (and falls through to re-consent) rather than mid-run inside an API call
+    if creds and creds.refresh_token:
         try:
             creds.refresh(Request())
             with open(TOKEN_PATH, "w") as f:
@@ -41,6 +40,8 @@ def get_creds() -> Credentials:
             return creds
         except RefreshError:
             pass
+    elif creds and creds.valid:
+        return creds
 
     flow = InstalledAppFlow.from_client_secrets_file(CLIENT_SECRET_PATH, SCOPES)
     creds = flow.run_local_server(port=0, access_type="offline", prompt="consent")

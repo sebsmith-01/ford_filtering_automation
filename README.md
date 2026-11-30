@@ -11,7 +11,7 @@ Credentials for the Ford database are stored in a .env file.
 Cleans the full_data-{date}.xlsx file. (Facebook Groups author names, comment counts and image flags used to be looked up from the Facebook groups scraper export; they now come through in full_data directly, so no lookup is needed.)
 For author_names starting with 'anonymous', author_name is set to 'author {mention_id}' to ensure that the Ford Lens platform doesn't recognise posts from two anonymous writers as being from a unique author.
 feedback_subcategory values need to be frequently changed. This script also 'corrects' feedback_subcategory names by using a dictionary (e.g. Range -> Range/Consumption).
-The cleaned dataset is stored as weekly_data/{date}/added_facebook_names{date}.xlsx
+The cleaned dataset is stored as weekly_data/{date}/added_facebook_names_{date}.parquet (.xlsx before w/c 2026-10-26)
 ## google_sheet_editing.py
 This script performs the following operations: 
 1. Fetches filtering instructions for each vehicle from this Google Sheet - https://docs.google.com/spreadsheets/d/17kK-tOIpwBsYT_I98Me8SwGqq-5MBJZAXWxB7AlVsvQ/edit?usp=sharing
