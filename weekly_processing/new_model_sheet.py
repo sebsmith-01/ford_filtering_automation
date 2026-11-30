@@ -289,6 +289,11 @@ def main(monday_str: str | None = None, wait: bool = True, force: bool = False) 
               "(--force makes a fresh copy).")
         return None
 
+    if boto3.Session().get_credentials() is None:
+        print("No AWS credentials (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY in .env) — skipping the new-model "
+              f"sheet. Once they're added, run: python weekly_processing/new_model_sheet.py --week {monday_str}")
+        return None
+
     s3 = boto3.client("s3")
     deadline = time.time() + (WAIT_MINUTES * 60 if wait else 0)
     while (keys := find_results(s3, monday_str)) is None and time.time() < deadline:
