@@ -232,6 +232,8 @@ def model_intro(competitor_set: str, month_dataframe: pd.DataFrame):
                 "market_percentage": top_market_percentage
             })
 
+        # Models with no mentions in the period are left out of every sentence (no "0 by D-Max customers")
+        model_stats = [s for s in model_stats if s["volume"]]
         if not model_stats:
             return ""
 
